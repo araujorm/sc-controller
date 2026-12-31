@@ -186,6 +186,14 @@ class TestSimulatedPadClick:
 		assert _click(SCButtons.LPAD, SCButtons.RPAD) == [
 			("LEFT", PAD_CLICK_RELEASE), ("RIGHT", PAD_CLICK_PRESS)]
 
+	def test_can_be_disabled(self) -> None:
+		c = SC2Controller.__new__(SC2Controller)
+		c.mapper = _FakeMapper()
+		c.pad_click_haptics = False
+		c._old_state = _FakeState(0)
+		c.queue_pad_click(_FakeState(SCButtons.LPAD | SCButtons.RPAD))
+		assert c.mapper.sent == []
+
 	def test_other_buttons_do_not_click(self) -> None:
 		assert _click(0, SCButtons.A) == []
 		assert _click(0, SCButtons.RPADTOUCH) == []

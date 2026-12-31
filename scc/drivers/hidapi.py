@@ -21,6 +21,7 @@ from scc.constants import ControllerFlags
 from scc.controller import Controller
 from scc.device_config import load_device_config
 from scc.lib.hid_registration import RawHIDInput, map_inputs, should_skip_hid_device
+from scc.lib.steam import steam_watcher
 from scc.paths import get_config_path
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ log = logging.getLogger("HIDAPI")
 
 SCAN_INTERVAL = 1.0
 MAX_REPORTS_PER_TICK = 32
+VALVE_VENDOR_ID = 0x28DE
 
 
 class HIDControllerInput(ctypes.Structure):
@@ -239,6 +241,8 @@ class HIDAPIDriver:
 					continue
 				registration = self.configs.get(identity)
 				if registration is None or should_skip_hid_device(info):
+					continue
+				if identity[0] == VALVE_VENDOR_ID and steam_watcher.should_yield():
 					continue
 				config_file, config = registration
 				mapping = (str(info.get("product_string") or identity), config)

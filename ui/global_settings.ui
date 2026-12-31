@@ -2207,6 +2207,44 @@ grips, triggers, finger positions on both pads and stick angle.</property>
                       </object>
                     </child>
                     <child>
+                      <object class="GtkCheckButton" id="cbYieldToSteam">
+                        <property name="focusable">1</property>
+                        <property name="margin-top">15</property>
+                        <signal name="toggled" handler="on_random_checkbox_toggled"/>
+                        <child>
+                          <object class="GtkLabel" id="lblYieldToSteam">
+                            <property name="attributes">
+                              0 -1 weight bold
+                            </property>
+                            <property name="label" translatable="yes">Release Valve Controllers While Steam is Running</property>
+                          </object>
+                        </child>
+                        <layout>
+                          <property name="column">0</property>
+                          <property name="row">5</property>
+                        </layout>
+                      </object>
+                    </child>
+                    <child>
+                      <object class="GtkCheckButton" id="cbPadClickHaptics">
+                        <property name="focusable">1</property>
+                        <property name="margin-top">15</property>
+                        <signal name="toggled" handler="on_random_checkbox_toggled"/>
+                        <child>
+                          <object class="GtkLabel" id="lblPadClickHaptics">
+                            <property name="attributes">
+                              0 -1 weight bold
+                            </property>
+                            <property name="label" translatable="yes">Simulate Click When Steam Controller (2026) Pads are Pressed</property>
+                          </object>
+                        </child>
+                        <layout>
+                          <property name="column">0</property>
+                          <property name="row">6</property>
+                        </layout>
+                      </object>
+                    </child>
+                    <child>
                       <object class="GtkCheckButton" id="cbNewRelease">
                         <property name="focusable">1</property>
                         <property name="margin-top">15</property>

@@ -86,6 +86,8 @@ class Mapper:
 		log.debug(f"Keyboard: {self.keyboard}")
 		self.mouse: WindowsMouse | Mouse | Dummy = self.create_mouse(mouse) if mouse else Dummy()
 		log.debug(f"Mouse:    {self.mouse}")
+		self._poller = poller
+		self._gamepad_suspended: bool = False
 		self.gamepad: WindowsGamepad | UInput | Dummy = self.create_gamepad(gamepad, poller) if gamepad else Dummy()
 		log.debug(f"Gamepad:  {self.gamepad}")
 
@@ -147,6 +149,27 @@ class Mapper:
 		if poller and rumble:
 			poller.register(ui.getDescriptor(), poller.POLLIN, self._rumble_ready)
 		return ui
+
+	def suspend_gamepad(self) -> None:
+		"""Remove virtual gamepad from system until resume_gamepad is called. Does nothing if there is none."""
+		if isinstance(self.gamepad, Dummy):
+			return
+		log.debug("Removing virtual gamepad")
+		if self._poller and hasattr(self.gamepad, "getDescriptor"):
+			self._poller.unregister(self.gamepad.getDescriptor())
+		self.syn_list.discard(self.gamepad)
+		# Device is destroyed with its last reference
+		self.gamepad = Dummy()
+		self._gamepad_suspended = True
+
+	def resume_gamepad(self) -> bool:
+		"""Create virtual gamepad again after suspend_gamepad. Return True if it was created."""
+		if not self._gamepad_suspended:
+			return False
+		self._gamepad_suspended = False
+		log.debug("Restoring virtual gamepad")
+		self.gamepad = self.create_gamepad(True, self._poller)
+		return True
 
 	def create_keyboard(self, name: bytes) -> WindowsKeyboard | Keyboard:
 		if sys.platform == "win32":

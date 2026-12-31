@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 import usb1
 
+from scc.lib.steam import steam_watcher
+
 if TYPE_CHECKING:
 	from usb1 import USBContext, USBDevice, USBDeviceHandle, USBTransfer
 
@@ -25,6 +27,8 @@ if TYPE_CHECKING:
 	from scc.sccdaemon import SCCDaemon
 
 log = logging.getLogger("USB")
+
+VALVE_VENDOR_ID = 0x28DE
 
 
 class SCUSBDevice:
@@ -34,7 +38,9 @@ class SCUSBDevice:
 		self.device: USBDevice = device
 		self.handle: USBDeviceHandle = handle
 		self.syspath: str | None = None
+		self._closed: bool = False
 		self._claimed: list[int] = []
+		self._detached: list[int] = []  # interfaces taken from kernel driver
 		self._cmsg = []  # controll messages
 		self._rmsg = []  # requests (excepts response)
 		self._transfer_list: list[USBTransfer] = []
@@ -46,6 +52,8 @@ class SCUSBDevice:
 		"""
 
 		def callback_wrapper(transfer: USBTransfer) -> None:
+			if self._closed:
+				return
 			if transfer.getStatus() != usb1.TRANSFER_COMPLETED or transfer.getActualLength() != size:
 				return
 
@@ -165,6 +173,7 @@ class SCUSBDevice:
 				number = setting.getNumber()
 				if self.handle.kernelDriverActive(number):
 					self.handle.detachKernelDriver(number)
+					self._detached.append(number)
 				ksp = setting.getClass(), setting.getSubClass(), setting.getProtocol()
 				if ksp == (klass, subclass, protocol):
 					self.claim(number)
@@ -176,23 +185,34 @@ class SCUSBDevice:
 		for number in self._claimed:
 			try:
 				self.handle.releaseInterface(number)
-				self.handle.attachKernelDriver(number)
 			except usb1.USBErrorNoDevice:
 				# Safe to ignore, happens when USB is removed
 				log.debug("Failed unclaiming device - no device - USB removed?")
 		self._claimed = []
 
+	def attach_kernel_drivers(self) -> None:
+		"""Return all interfaces that were taken from kernel drivers, not only those claimed later."""
+		for number in self._detached:
+			try:
+				self.handle.attachKernelDriver(number)
+			except (usb1.USBErrorNotFound, usb1.USBErrorBusy) as e:
+				log.debug("Kernel driver not attached to interface %s: %s", number, e)
+			except usb1.USBErrorNoDevice:
+				log.debug("Failed attaching kernel driver - no device - USB removed?")
+		self._detached = []
+
 	def close(self) -> None:
 		"""Called after device is disconnected."""
-		try:
-			self.unclaim()
-		except Exception:
-			log.exception("Unknown error unclaiming device")
-		try:
-			self.handle.resetDevice()
-			self.handle.close()
-		except Exception:
-			log.exception("Unknown error resetting and closing device")
+		# Data received before may still be waiting to be processed
+		self._closed = True
+		# Device is reset before it's returned to kernel, so drivers (or Steam) are not interrupted while using it
+		for fn in (self.unclaim, self.handle.resetDevice, self.attach_kernel_drivers, self.handle.close):
+			try:
+				fn()
+			except usb1.USBErrorNoDevice:
+				log.debug("Device disconnected while closing")
+			except Exception:
+				log.exception("Unknown error closing device")
 
 
 class USBDriver:
@@ -207,6 +227,9 @@ class USBDriver:
 		self._retry_devices_timer = 0
 		self._ctx: USBContext | None = None  # Set by start method
 		self._changed: int = 0
+		self._yielding: bool = False
+		# Valve devices left alone while Steam is running
+		self._yielded_devices: dict[str, tuple[int, int]] = {}
 
 	def set_daemon(self, daemon: SCCDaemon | HIDDrvFakeDaemon) -> None:
 		self.daemon = daemon
@@ -241,6 +264,10 @@ class USBDriver:
 		handle = None
 		if tp not in self._known_ids:
 			return None
+		if self._yielding and vendor == VALVE_VENDOR_ID:
+			log.debug("Leaving USB device %.4x:%.4x to Steam", *tp)
+			self._yielded_devices[syspath] = tp
+			return True
 		bus, dev = self.daemon.get_device_monitor().get_usb_address(syspath)
 		for device in self._ctx.getDeviceIterator():
 			if (bus, dev) == (device.getBusNumber(), device.getDeviceAddress()):
@@ -291,6 +318,7 @@ class USBDriver:
 		return False
 
 	def handle_removed_device(self, syspath: str, vendor: int, product: int) -> None:
+		self._yielded_devices.pop(syspath, None)
 		if syspath in self._syspaths:
 			device = self._syspaths[syspath]
 			handled_device = self._devices[device]
@@ -318,7 +346,27 @@ class USBDriver:
 				del self._fail_cbs[vendor_id, product_id]
 			log.debug("Unregistred USB driver for %.4x:%.4x", vendor_id, product_id)
 
+	def check_steam(self) -> None:
+		"""Release Valve devices when Steam is started and grab them back after it exits."""
+		if steam_watcher.should_yield() == self._yielding:
+			return
+		self._yielding = not self._yielding
+		if self._yielding:
+			log.info("Steam is running, releasing Valve devices")
+			for syspath, device in list(self._syspaths.items()):
+				tp = device.getVendorID(), device.getProductID()
+				if tp[0] == VALVE_VENDOR_ID:
+					self.handle_removed_device(syspath, *tp)
+					self._yielded_devices[syspath] = tp
+		else:
+			log.info("Steam is not running, grabbing Valve devices")
+			yielded, self._yielded_devices = self._yielded_devices, {}
+			for syspath, tp in yielded.items():
+				self._retry_devices.append((syspath, tp))
+			self._retry_devices_timer = 0
+
 	def mainloop(self) -> None:
+		self.check_steam()
 		if self._changed > 0:
 			self._ctx.handleEventsTimeout()
 			self._changed = 0
@@ -344,6 +392,8 @@ _usb = USBDriver()
 
 def init(daemon: SCCDaemon, config: dict) -> bool:
 	_usb.set_daemon(daemon)
+	# Known before the first device is found, so nothing is grabbed from running Steam
+	_usb.check_steam()
 	daemon.add_on_exit(_usb.on_exit)
 	daemon.add_mainloop(_usb.mainloop)
 	return True

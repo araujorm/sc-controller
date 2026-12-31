@@ -24,6 +24,7 @@ except ImportError:
 
 from scc.constants import STICK_PAD_MAX, STICK_PAD_MIN, ControllerFlags, SCButtons
 from scc.controller import Controller
+from scc.lib.steam import steam_watcher
 
 log = logging.getLogger("SCHIDAPI")
 
@@ -662,6 +663,10 @@ class HIDDriver:
 			return None
 
 	def _apply_scan(self, found: dict) -> None:
+		if steam_watcher.should_yield():
+			if self.slots:
+				log.info("Steam is running, releasing Steam Controllers")
+			found = {}
 		for path, info in found.items():
 			if path not in self.slots:
 				try:

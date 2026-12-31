@@ -18,9 +18,11 @@ try:
 except ImportError:
 	hid = None
 
+from scc.config import Config
 from scc.constants import ControllerFlags, HapticPos, SCButtons
 from scc.controller import Controller, HapticData
 from scc.lib import sc2 as protocol
+from scc.lib.steam import steam_watcher
 
 if TYPE_CHECKING:
 	from scc.sccdaemon import SCCDaemon
@@ -72,6 +74,7 @@ class SC2Controller(Controller):
 
 	def apply_config(self, config: dict) -> None:
 		self.configure(idle_timeout=int(config["idle_timeout"]), led_level=float(config["led_level"]))
+		self.pad_click_haptics = bool(Config()["pad_click_haptics"])
 
 	def set_led_level(self, level: int) -> None:
 		level = min(100, int(level)) & 0xFF
@@ -85,7 +88,11 @@ class SC2Controller(Controller):
 	def get_gyro_enabled(self) -> bool:
 		return self._enable_gyros
 
+	pad_click_haptics = True  # Overridden from config
+
 	def queue_pad_click(self, state) -> None:
+		if not self.pad_click_haptics:
+			return
 		for button, side in ((SCButtons.LPAD, HapticPos.LEFT), (SCButtons.RPAD, HapticPos.RIGHT)):
 			was, now = self._old_state.buttons & button, state.buttons & button
 			if bool(was) != bool(now):
@@ -246,6 +253,10 @@ class SC2Driver:
 		return found
 
 	def _apply_scan(self, found: dict) -> None:
+		if steam_watcher.should_yield():
+			if self.devices:
+				log.info("Steam is running, releasing SC2 HID interfaces")
+			found = {}
 		for path, info in found.items():
 			if path not in self.devices:
 				try:

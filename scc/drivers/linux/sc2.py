@@ -31,6 +31,7 @@ from typing import TYPE_CHECKING, NamedTuple
 
 import usb1
 
+from scc.config import Config
 from scc.constants import STICK_PAD_MAX, STICK_PAD_MIN, ControllerFlags, HapticPos, SCButtons
 from scc.controller import HapticData
 from scc.drivers.linux.sc_dongle import SCController, SCPacketType
@@ -375,6 +376,12 @@ class SC2Controller(SCController):
 		self._out_ep = out_endpoint  # interrupt-OUT endpoint for haptics
 		self._old_state = SC2_NULL
 
+	pad_click_haptics = True  # Overridden from config
+
+	def apply_config(self, config: dict) -> None:
+		super().apply_config(config)
+		self.pad_click_haptics = bool(Config()["pad_click_haptics"])
+
 	# pad-press button -> which actuator to pulse
 	_PAD_CLICK_SIDES = ((SCButtons.LPAD, HapticPos.LEFT), (SCButtons.RPAD, HapticPos.RIGHT))
 
@@ -387,6 +394,8 @@ class SC2Controller(SCController):
 		feedback() the user bound to the same pad still wins -- the mapper keeps
 		one pending pulse per side, and this runs before the actions do.
 		"""
+		if not self.pad_click_haptics:
+			return
 		old, new = self._old_state.buttons, idata.buttons
 		for button, pos in self._PAD_CLICK_SIDES:
 			was, now = old & button, new & button
@@ -523,6 +532,8 @@ class SC2Device(SCUSBDevice):
 		"""
 
 		def cb(transfer: usb1.USBTransfer) -> None:
+			if self._closed:
+				return
 			status = transfer.getStatus()
 			if status == usb1.TRANSFER_COMPLETED:
 				data = transfer.getBuffer()[: transfer.getActualLength()]
@@ -647,6 +658,7 @@ class SC2Device(SCUSBDevice):
 				return
 
 	def close(self) -> None:
+		self._closed = True
 		for c in self._controllers.values():
 			self.daemon.remove_controller(c)
 		self._controllers = {}

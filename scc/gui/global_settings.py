@@ -162,6 +162,8 @@ class GlobalSettings(Editor, UserDataManager, ComboSetter):
 			)
 		)
 		(self.builder.get_object("cbAutokillDaemon").set_active(self.app.config["gui"]["autokill_daemon"]))
+		self.builder.get_object("cbYieldToSteam").set_active(self.app.config["yield_to_steam"])
+		self.builder.get_object("cbPadClickHaptics").set_active(self.app.config["pad_click_haptics"])
 		(self.builder.get_object("cbNewRelease").set_active(self.app.config["gui"]["news"]["enabled"]))
 		language = self.app.config["language"]
 		selected = self._language_codes.index(language) if language in self._language_codes else 0
@@ -415,6 +417,8 @@ class GlobalSettings(Editor, UserDataManager, ComboSetter):
 		self.app.config["autoswitch_osd"] = cbShowOSD.get_active()
 		self.app.config["enable_sniffing"] = self.builder.get_object("cbInputTestMode").get_active()
 		self.app.config["ignore_serials"] = not self.builder.get_object("cbEnableSerials").get_active()
+		self.app.config["yield_to_steam"] = self.builder.get_object("cbYieldToSteam").get_active()
+		self.app.config["pad_click_haptics"] = self.builder.get_object("cbPadClickHaptics").get_active()
 		self.app.config["output"]["rumble"] = self.builder.get_object("cbEnableRumble").get_active()
 		if (language := self._get_selected_language()) is not None:
 			self.app.config["language"] = language

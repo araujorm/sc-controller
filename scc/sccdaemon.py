@@ -44,6 +44,7 @@ from scc.gestures import GestureDetector
 from scc.lib import xinput
 from scc.lib import xwrappers as X
 from scc.lib.daemon import Daemon
+from scc.lib.steam import steam_watcher
 from scc.mapper import Mapper
 from scc.menu_data import MenuData
 from scc.parser import TalkingActionParser
@@ -189,6 +190,7 @@ class SCCDaemon(Daemon):
 		"""
 		log.debug("Initializing drivers...")
 		cfg = Config()
+		steam_watcher.configure(cfg)
 		enabled_drivers: set[str] = {name for name, enabled in cfg["drivers"].items() if enabled} | {"usb"}
 		discovered_drivers: set[str] = set()
 		self._to_start = set()  # del-eted later by start_drivers
@@ -625,6 +627,22 @@ class SCCDaemon(Daemon):
 		except Exception:
 			log.exception("Failed to load profile. Starting with no mappings.")
 
+	def _resume_gamepad(self, mapper: Mapper) -> None:
+		try:
+			if mapper.resume_gamepad():
+				mapper.schedule(1.0, self.fix_xinput)
+		except CannotCreateUInputException:
+			log.exception("Failed to restore virtual gamepad")
+
+	def update_free_gamepads(self) -> None:
+		"""Hide virtual gamepads without controller while controllers are left to Steam, so it doesn't list them."""
+		hide = steam_watcher.should_yield()
+		for mapper in self.free_mappers:
+			if hide:
+				mapper.suspend_gamepad()
+			else:
+				self._resume_gamepad(mapper)
+
 	def add_controller(self, c: Controller) -> None:
 		if len(self.free_mappers) > 0:
 			# Reuse already created mapper, so SCC will not spam system
@@ -636,6 +654,7 @@ class SCCDaemon(Daemon):
 			# New controller, but no mapper created
 			mapper = self.init_mapper()
 			self.load_default_profile(mapper)
+		self._resume_gamepad(mapper)
 		mapper.set_controller(c)
 		c.set_mapper(mapper)
 		if mapper == self.default_mapper:
@@ -773,6 +792,7 @@ class SCCDaemon(Daemon):
 		self.lock.release()
 		self.start_drivers()
 		self.dev_monitor.rescan()
+		self.add_mainloop(self.update_free_gamepads)
 
 		while True:
 			for fn in self.mainloops:
@@ -1009,6 +1029,7 @@ class SCCDaemon(Daemon):
 			with self.lock:
 				# Load config
 				cfg = Config()
+				steam_watcher.configure(cfg)
 				# Reconfigure connected controllers
 				for c in self.controllers:
 					c.apply_config(cfg.get_controller_config(c.get_id()))

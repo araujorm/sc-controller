@@ -47,6 +47,8 @@ class Config:
 			"ds5drv": sys.platform == "linux",  # At least one of hiddrv or evdevdrv has to be enabled as well
 			"ds5drv_hidapi": sys.platform != "linux",
 		},
+		"yield_to_steam": False,  # If True, Valve controllers are released while Steam is running
+		"pad_click_haptics": True,  # If False, pads of Steam Controller (2026) do not simulate click when pressed
 		"fix_xinput": True,  # If True, attempt is done to detach the emulated controller
 		# from 'Virtual core pointer' core device.
 		"gui": {
